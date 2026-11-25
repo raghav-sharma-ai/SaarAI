@@ -35,12 +35,13 @@ TestSessionLocal = async_sessionmaker(
 
 @pytest.fixture(autouse=True)
 async def setup_test_db():
-    """Create all tables before each test and drop them after."""
+    """Create all tables before each test, drop them after, and close aiosqlite worker threads."""
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     yield
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
+    await test_engine.dispose()
 
 
 async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
