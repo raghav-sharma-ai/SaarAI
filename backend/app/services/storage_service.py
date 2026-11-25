@@ -106,6 +106,26 @@ class StorageService:
             logger.error("Failed to delete S3 object %s: %s", file_key, e)
             return False
 
+    def download_file(self, file_key: str, destination_path: str) -> str:
+        """Download an S3 object to a local file path for worker processing."""
+        self.s3_client.download_file(self.bucket_name, file_key, destination_path)
+        return destination_path
+
+    def upload_file(
+        self,
+        source_path: str,
+        file_key: str,
+        content_type: str = "image/jpeg",
+    ) -> str:
+        """Upload a local artifact (such as a generated thumbnail) to S3."""
+        self.s3_client.upload_file(
+            source_path,
+            self.bucket_name,
+            file_key,
+            ExtraArgs={"ContentType": content_type},
+        )
+        return file_key
+
 
 # Singleton instance for dependency injection
 storage_service = StorageService()

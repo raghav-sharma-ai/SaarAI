@@ -102,3 +102,25 @@ export interface ApiResponse<T> {
     details?: Array<{ field?: string; issue: string }>;
   } | null;
 }
+
+export interface VideoMetadata {
+  fps: number;
+  frame_count: number;
+  width: number;
+  height: number;
+  duration_seconds: number;
+}
+
+export interface DetectedSegment {
+  start_time_ms: number;
+  end_time_ms: number;
+  motion_intensity: number;
+}
+
+export interface VideoAnalysisResult {
+  recording_id: string;
+  metadata: VideoMetadata;
+  thumbnail_key?: string | null;
+  thumbnail_url?: string | null;
+  detected_segments: DetectedSegment[];
+}

@@ -33,14 +33,6 @@ TestSessionLocal = async_sessionmaker(
 )
 
 
-@pytest.fixture(scope="session")
-def event_loop():
-    """Create an instance of the default event loop for each test case."""
-    loop = asyncio.get_event_loop_policy().new_event_loop()
-    yield loop
-    loop.close()
-
-
 @pytest.fixture(autouse=True)
 async def setup_test_db():
     """Create all tables before each test and drop them after."""
@@ -137,4 +129,31 @@ def mock_s3_storage(monkeypatch):
         storage_service,
         "delete_object",
         lambda file_key: True,
+    )
+
+
+@pytest.fixture(autouse=True)
+def mock_celery_and_worker_db(monkeypatch):
+    """Prevent offline tests from hanging on Redis or connecting to production Postgres."""
+    from app.workers.tasks import cleanup_storage, generate_notes, process_video_cv
+
+    class _DummyAsyncResult:
+        def __init__(self, task_id: str = "test-task-id"):
+            self.id = task_id
+
+    monkeypatch.setattr(generate_notes, "async_session_factory", TestSessionLocal)
+    monkeypatch.setattr(
+        generate_notes.generate_notes_task,
+        "delay",
+        lambda *args, **kwargs: _DummyAsyncResult("mock-notes-task"),
+    )
+    monkeypatch.setattr(
+        cleanup_storage.delete_s3_file_task,
+        "delay",
+        lambda *args, **kwargs: _DummyAsyncResult("mock-cleanup-task"),
+    )
+    monkeypatch.setattr(
+        process_video_cv.analyze_recording_task,
+        "delay",
+        lambda *args, **kwargs: _DummyAsyncResult("mock-cv-task"),
     )

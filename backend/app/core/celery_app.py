@@ -24,5 +24,6 @@ celery_app.autodiscover_tasks(
         "app.workers.tasks.generate_notes",
         "app.workers.tasks.cleanup_storage",
         "app.workers.tasks.render_pdf",
+        "app.workers.tasks.process_video_cv",
     ]
 )

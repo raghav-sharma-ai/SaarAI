@@ -86,7 +86,12 @@ class AuthService:
         token_record = res.scalar_one_or_none()
 
         now = datetime.now(timezone.utc)
-        if not token_record or token_record.revoked_at is not None or token_record.expires_at <= now:
+        expires_at = (
+            token_record.expires_at.replace(tzinfo=timezone.utc)
+            if token_record and token_record.expires_at.tzinfo is None
+            else (token_record.expires_at if token_record else None)
+        )
+        if not token_record or token_record.revoked_at is not None or (expires_at and expires_at <= now):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid, expired, or revoked refresh token.",

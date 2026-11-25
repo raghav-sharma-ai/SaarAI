@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
+  Activity,
   AlertCircle,
   ArrowLeft,
   BookOpen,
@@ -20,7 +21,7 @@ import {
 import { backendApi } from '../api/client';
 import { FlashcardDeck } from '../components/FlashcardDeck';
 import { useAuth } from '../context/AuthContext';
-import { Note, Recording, TranscriptSegment } from '../types';
+import { DetectedSegment, Note, Recording, TranscriptSegment, VideoAnalysisResult } from '../types';
 
 function formatMs(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -151,6 +152,8 @@ export const RecordingStudioPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [analyzingCv, setAnalyzingCv] = useState(false);
+  const [cvAnalysis, setCvAnalysis] = useState<VideoAnalysisResult | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -335,6 +338,83 @@ export const RecordingStudioPage: React.FC = () => {
     setTimeout(() => window.print(), 150);
   };
 
+  const handleAnalyzeVideoCv = async () => {
+    if (!recording) return;
+    setAnalyzingCv(true);
+    setError(null);
+    setStatusMessage(null);
+
+    try {
+      if (isDemo) {
+        await new Promise((r) => setTimeout(r, 700));
+        const dur =
+          videoRef.current && !isNaN(videoRef.current.duration) && videoRef.current.duration > 0
+            ? Math.round(videoRef.current.duration)
+            : Number(recording.duration_seconds || 72);
+        const w = videoRef.current?.videoWidth || 1920;
+        const h = videoRef.current?.videoHeight || 1080;
+
+        const demoSegments: DetectedSegment[] = [
+          { start_time_ms: 1000, end_time_ms: Math.min(14000, dur * 1000), motion_intensity: 0.142 },
+          {
+            start_time_ms: Math.min(15500, Math.max(2000, dur * 300)),
+            end_time_ms: Math.min(32000, Math.max(4000, dur * 600)),
+            motion_intensity: 0.218,
+          },
+          {
+            start_time_ms: Math.min(34000, Math.max(5000, dur * 650)),
+            end_time_ms: Math.min(54000, dur * 1000),
+            motion_intensity: 0.184,
+          },
+        ].filter((s) => s.end_time_ms > s.start_time_ms);
+
+        setCvAnalysis({
+          recording_id: recording.id,
+          metadata: {
+            fps: 30,
+            frame_count: dur * 30,
+            width: w,
+            height: h,
+            duration_seconds: dur,
+          },
+          thumbnail_key: null,
+          thumbnail_url: null,
+          detected_segments: demoSegments,
+        });
+        setStatusMessage(
+          `OpenCV motion analysis complete: found ${demoSegments.length} active signing interval(s).`
+        );
+      } else {
+        const taskId = await backendApi.triggerVideoAnalysis(recording.id);
+        for (let i = 0; i < 45; i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const st = await backendApi.checkAnalysisTask(taskId);
+          if (st?.status === 'SUCCESS' && st.result) {
+            setCvAnalysis(st.result);
+            setStatusMessage(
+              `OpenCV worker finished: ${st.result.metadata.width}×${st.result.metadata.height} @ ${st.result.metadata.fps} FPS (${st.result.detected_segments.length} signing segment(s) detected).`
+            );
+            break;
+          }
+          if (st?.status === 'FAILURE') {
+            throw new Error(st.error || 'OpenCV video analysis failed in Celery worker.');
+          }
+        }
+      }
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'OpenCV video analysis failed.');
+    } finally {
+      setAnalyzingCv(false);
+    }
+  };
+
+  const handleUseDetectedSlot = (seg: DetectedSegment) => {
+    setActiveTab('transcript');
+    setStartSec(String(Math.round(seg.start_time_ms / 1000)));
+    setEndSec(String(Math.max(Math.round(seg.end_time_ms / 1000), Math.round(seg.start_time_ms / 1000) + 1)));
+    seekTo(seg.start_time_ms);
+  };
+
   if (loading) {
     return (
       <div className="py-24 text-center text-sm font-medium" style={{ color: 'var(--text-muted)' }}>
@@ -380,6 +460,25 @@ export const RecordingStudioPage: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleAnalyzeVideoCv}
+            disabled={analyzingCv}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl font-bold text-sm border cursor-pointer touch-target disabled:opacity-60"
+            style={{
+              borderColor: 'var(--border-strong)',
+              backgroundColor: 'var(--surface)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            {analyzingCv ? (
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+            ) : (
+              <Activity className="w-4 h-4" aria-hidden="true" />
+            )}
+            {analyzingCv ? 'Running OpenCV...' : 'Analyze Video (OpenCV)'}
+          </button>
+
           <button
             type="button"
             onClick={handleGenerateNotes}
@@ -449,6 +548,74 @@ export const RecordingStudioPage: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* OpenCV Analysis Results Panel */}
+      {cvAnalysis && (
+        <section
+          className="rounded-2xl border p-5 space-y-4 no-print"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--accent)' }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-extrabold flex items-center gap-2" style={{ color: 'var(--accent)' }}>
+              <Activity className="w-4 h-4" aria-hidden="true" />
+              OpenCV Video Analysis Results
+            </h2>
+            <div className="flex flex-wrap gap-2 text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>
+              <span className="px-2.5 py-1 rounded-md border" style={{ borderColor: 'var(--border)' }}>
+                {cvAnalysis.metadata.width}×{cvAnalysis.metadata.height}
+              </span>
+              <span className="px-2.5 py-1 rounded-md border" style={{ borderColor: 'var(--border)' }}>
+                {cvAnalysis.metadata.fps} FPS
+              </span>
+              <span className="px-2.5 py-1 rounded-md border" style={{ borderColor: 'var(--border)' }}>
+                {cvAnalysis.metadata.duration_seconds}s ({cvAnalysis.metadata.frame_count} frames)
+              </span>
+            </div>
+          </div>
+
+          {cvAnalysis.thumbnail_url && (
+            <img
+              src={cvAnalysis.thumbnail_url}
+              alt={`OpenCV extracted thumbnail for ${recording.title}`}
+              className="w-48 rounded-lg border"
+              style={{ borderColor: 'var(--border)' }}
+            />
+          )}
+
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+              Detected Active Signing Intervals ({cvAnalysis.detected_segments.length}) — click to pre-fill transcript timestamps
+            </p>
+            {cvAnalysis.detected_segments.length === 0 ? (
+              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                No sustained signing motion blocks detected above threshold.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {cvAnalysis.detected_segments.map((seg, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => handleUseDetectedSlot(seg)}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-mono font-semibold cursor-pointer touch-target"
+                    style={{
+                      backgroundColor: 'var(--accent-soft)',
+                      borderColor: 'var(--accent)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    <Clock className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                    {formatMs(seg.start_time_ms)} → {formatMs(seg.end_time_ms)}
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      ({Math.round(seg.motion_intensity * 100)}% motion)
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Tabs */}
       <div

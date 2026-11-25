@@ -6,6 +6,7 @@ import {
   SearchResultData,
   TranscriptSegment,
   User,
+  VideoAnalysisResult,
 } from '../types';
 
 export const API_BASE_URL =
@@ -208,5 +209,27 @@ export const backendApi = {
 
   getExportUrl(noteId: string, format: 'markdown' | 'pdf') {
     return `${API_BASE_URL}/notes/${noteId}/export?format=${format}`;
+  },
+
+  async triggerVideoAnalysis(recordingId: string): Promise<string> {
+    const res = await apiClient.post<ApiResponse<{ task_id: string }>>(
+      `/recordings/${recordingId}/analyze`
+    );
+    if (!res.data.success || !res.data.data) {
+      throw new Error(res.data.error?.message || 'Failed to queue OpenCV video analysis');
+    }
+    return res.data.data.task_id;
+  },
+
+  async checkAnalysisTask(taskId: string) {
+    const res = await apiClient.get<
+      ApiResponse<{
+        task_id: string;
+        status: string;
+        result?: VideoAnalysisResult | null;
+        error?: string | null;
+      }>
+    >(`/recordings/analysis/tasks/${taskId}`);
+    return res.data.data;
   },
 };

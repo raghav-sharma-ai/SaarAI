@@ -36,6 +36,7 @@ async def _async_generate_notes(recording_id_str: str, user_id_str: str) -> None
         if not note:
             note = Note(recording_id=recording_id, user_id=user_id)
             db.add(note)
+            await db.flush()
 
         if not segments:
             note.status = "failed"

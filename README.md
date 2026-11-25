@@ -13,6 +13,7 @@ A mobile-first accessibility study companion for Deaf and hard-of-hearing univer
 - **Backend API:** Python 3.12, FastAPI, SQLAlchemy 2.0 (async), Pydantic v2.
 - **Database:** PostgreSQL 16 with UUID primary keys and Alembic migrations.
 - **Asynchronous Processing:** Celery 5.4 + Redis 7.
+- **Computer Vision (OpenCV):** `opencv-python-headless` + `numpy` inside Celery workers for video metadata extraction, thumbnail generation, and motion-based active signing segment detection (`POST /api/v1/recordings/{id}/analyze`).
 - **Cloud Storage:** S3-compatible object storage (AWS S3 / MinIO) with two-phase presigned upload tickets (up to 500 MB).
 - **Authentication:** Dual-token JWT (15-min access token + 30-day rotating refresh token).
 - **AI Synthesis:** Google Gemini 2.5 Flash via official `google-genai` SDK with strict JSON schema enforcement.
